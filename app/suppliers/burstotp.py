@@ -106,8 +106,8 @@ class BurstOtpSupplier:
         return self._session
 
     async def _request(self, method: str, path: str, *, retries: int = 2, **kwargs) -> dict:
-        # Retrying is safe even for ordering: BurstOTP only charges when an OTP arrives, so a
-        # stray extra number (from a retried order) costs nothing and is cancelled/expires unused.
+        # Read-only calls (status/cancel) retry on transient errors. The order call passes
+        # retries=0 so a purchase can never create two numbers.
         session = await self._session_ok()
         last_exc: Exception | None = None
         for attempt in range(retries + 1):
@@ -139,7 +139,9 @@ class BurstOtpSupplier:
         body: dict = {"service": service}
         if self._server_id is not None:
             body["server_id"] = self._server_id
-        data = await self._request("POST", "/api/v1/order", retries=2, json=body)
+        # retries=0: ordering must happen at most once. A retry could create a second number
+        # (the first request may have succeeded server-side before a timeout/5xx reached us).
+        data = await self._request("POST", "/api/v1/order", retries=0, json=body)
         if not data.get("success") or not data.get("number"):
             detail = str(data.get("detail") or data.get("message") or data)
             if any(w in detail.lower() for w in ("no number", "out of", "unavailable", "stock", "sold out")):

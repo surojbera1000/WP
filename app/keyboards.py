@@ -2,7 +2,7 @@ from aiogram.filters.callback_data import CallbackData
 from aiogram.types import CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from app.db.models import Country, Order
+from app.db.models import Country, Order, utcnow
 from app.services import store_settings
 from app.utils import flag, money
 
@@ -85,24 +85,30 @@ def countries(items: list[Country]) -> InlineKeyboardMarkup:
     return kb.as_markup()
 
 
-def country_info(country_id: int) -> InlineKeyboardMarkup:
+def country_info(country_id: int, back_to: str = "wa") -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            [btn("✅ Purchase", BuyCb(id=country_id), style=GREEN)],
-            [back("wa")],
+            [btn("✅ Buy Number", BuyCb(id=country_id), style=GREEN)],
+            [back(back_to)],
         ]
     )
 
 
 def order_active(order: Order) -> InlineKeyboardMarkup:
+    # Show the remaining free-cancel lock time right on the button.
+    left = 0
+    if order.cancel_available_at:
+        left = int((order.cancel_available_at - utcnow()).total_seconds())
+    if left > 0:
+        m, s = divmod(left, 60)
+        cancel_btn = btn(f"🔒 Cancel in {m}:{s:02d}", OrderCb(action="cancel", id=order.id), style=RED)
+    else:
+        cancel_btn = btn("❌ Cancel & Refund", OrderCb(action="cancel", id=order.id), style=RED)
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [btn("🔄 Refresh Inbox", OrderCb(action="refresh", id=order.id), style=GREEN)],
-            [
-                btn("🔁 Next Number", CountryCb(id=order.country_id), style=BLUE),
-                btn("❌ Cancel", OrderCb(action="cancel", id=order.id), style=RED),
-            ],
-            [home("🏠 Menu (Run in Background)")],
+            [cancel_btn],
+            [home("🏠 Menu (Runs in Background)")],
         ]
     )
 

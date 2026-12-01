@@ -34,73 +34,112 @@ def welcome(user: User, referrals: int, is_new: bool) -> str:
     name = display_name(user.first_name, user.username)
     greet = "Welcome" if is_new else "Welcome back"
     return (
-        f"🟢 <b>{h(store_settings.get('store_name'))}</b> 👍\n\n"
-        f"{greet}, <b><i>{name}</i></b> 💐\n"
-        "Access premium digital services, competitive prices,\n"
-        "exclusive offers and instant delivery — all in one place 🛒.\n\n\n"
+        f"🟢 <b>{h(store_settings.get('store_name'))}</b>\n\n"
+        f"{greet}, <b><i>{name}</i></b> 👋\n"
+        "<i>Premium numbers, instant delivery, best prices.</i>\n"
+        "━━━━━━━━━━━━━━━\n"
+        f"👤 Name    : <b>{name}</b>\n"
+        f"🆔 User ID : <code>{user.id}</code>\n"
+        f"👛 Balance : <b>{money(user.balance)}</b>\n"
+        f"🎁 Referrals: {referrals}\n"
+        "━━━━━━━━━━━━━━━\n"
         f"{_support_block()}"
-        f"Name: <b><i>{name}</i></b>\n"
-        f"User ID: <code>{user.id}</code>\n"
-        f"Balance: {money(user.balance)}\n"
-        f"Referrals: {referrals}\n\n"
-        "Choose a service below to continue."
+        "Choose a service below 👇"
     )
 
 
 def countries_list() -> str:
-    return "💬 <b>WhatsApp Numbers</b>\n\nSelect a country:"
+    return "💬 <b>WhatsApp Numbers</b>\n\nChoose a country to continue 👇"
 
 
 def no_countries() -> str:
     return "💬 <b>WhatsApp Numbers</b>\n\nNo countries are available right now. Please check back later."
 
 
+def _mmss(seconds: int) -> str:
+    m, s = divmod(max(0, int(seconds)), 60)
+    return f"{m:02d}:{s:02d}"
+
+
 def country_info(c: Country, balance: Decimal) -> str:
     cfg = get_settings()
+    enough = balance >= c.price
     return (
-        f"💬 <b>WhatsApp · {h(c.name)}</b>\n\n"
-        f"🌏 Country: {flag(c.code)} {h(c.name)} {h(c.dial_code)}\n"
-        f"💰 Price: <b>{money(c.price)}</b>\n"
-        f"👛 Your balance: {money(balance)}\n\n"
-        f"🔢 <b>OTP window:</b> {cfg.otp_window_minutes} minutes\n"
-        f"🔑 <b>Cancel:</b> available after {cfg.cancel_lock_minutes} minutes\n"
-        "(before OTP arrives)\n\n"
-        "<blockquote><b>Refund policy</b>\n"
-        f"• Full auto-refund if no OTP within {cfg.otp_window_minutes} min\n"
-        f"• Full refund if you cancel after the {cfg.cancel_lock_minutes} min lock (OTP not received)\n"
-        "• Full refund if stock fails / supplier error at purchase\n"
-        "• No refund after OTP is delivered</blockquote>\n\n"
-        "✅ <b>Secure &amp; Safe</b>\n\n"
-        "Price is fixed — you only pay the amount shown above.\n"
-        f"Tap <b>Purchase</b> to buy {'an' if c.name[:1].upper() in 'AEIOU' else 'a'} "
-        f"{h(c.name)} WhatsApp number."
+        f"{flag(c.code)} <b>WhatsApp · {h(c.name)}</b> {h(c.dial_code)}\n"
+        "━━━━━━━━━━━━━━━\n"
+        f"💰 Price      : <b>{money(c.price)}</b> / number\n"
+        f"👛 Balance    : {money(balance)}"
+        + ("" if enough else "  ⚠️ <i>low</i>")
+        + "\n"
+        f"⏱ OTP window : {cfg.otp_window_minutes} min\n"
+        f"🔑 Free cancel: after {cfg.cancel_lock_minutes} min (if no OTP)\n"
+        "━━━━━━━━━━━━━━━\n"
+        "<blockquote>💸 <b>100% Refund if:</b>\n"
+        f"• no OTP within {cfg.otp_window_minutes} min\n"
+        "• you cancel after the lock (no OTP yet)\n"
+        "• stock / supplier fails\n\n"
+        "❌ No refund once the OTP is delivered.</blockquote>\n"
+        + (
+            "\n✅ Tap <b>Buy Number</b> to continue."
+            if enough
+            else "\n⚠️ Balance too low. Add funds from 💰 Wallet first."
+        )
+    )
+
+
+def searching(c: Country, balance: Decimal, elapsed: int, masked: str) -> str:
+    """Animated 'searching for a number' screen shown during purchase."""
+    return (
+        "⚡️ <b>Searching Number</b> <i>(BurstOTP Node)</i>\n"
+        "━━━━━━━━━━━━━━━\n"
+        f"📦 Service : {h(c.supplier_service)}\n"
+        f"📞 Testing : <code>{h(masked)}</code>\n"
+        f"💰 Wallet  : {money(balance)} ({money(c.price)}/OTP)\n"
+        f"⏳ Search Time : <b>{_mmss(elapsed)}</b>\n"
+        "━━━━━━━━━━━━━━━\n"
+        "<i>Finding a clean number for you…</i>"
+    )
+
+
+def _order_header(o: Order) -> str:
+    return (
+        f"{flag('IN')} <b>WhatsApp · {h(o.country_name)}</b>  ·  #{o.id}\n"
+        "━━━━━━━━━━━━━━━\n"
+        f"📞 Number : <code>{h(phone(o.phone))}</code>\n"
+        f"💰 Price  : {money(o.price)}\n"
+        f"📌 Status : {STATUS_LABEL.get(o.status, o.status)}\n"
     )
 
 
 def order(o: Order) -> str:
-    lines = [
-        f"📱 <b>WhatsApp · {h(o.country_name)}</b>  #{o.id}\n",
-        f"☎️ Number: <code>{h(phone(o.phone))}</code>",
-        f"💰 Price: {money(o.price)}",
-        f"📌 Status: {STATUS_LABEL.get(o.status, o.status)}",
-    ]
+    text = _order_header(o)
     if o.status == OrderStatus.COMPLETED and o.otp:
-        lines.append(f"\n🔐 <b>OTP: <code>{h(o.otp)}</code></b>")
+        text += (
+            "━━━━━━━━━━━━━━━\n"
+            f"🔐 <b>OTP CODE</b>\n\n      <b><code>{h(o.otp)}</code></b>\n\n"
+            "Tap the code above or the 📋 button below to copy it."
+        )
     elif o.status == OrderStatus.WAITING_OTP:
-        lines.append(f"⏰ Expires at: {local_time(o.expires_at, '%I:%M %p')}")
-        lines.append(f"🔑 Cancel available from: {local_time(o.cancel_available_at, '%I:%M %p')}")
-        lines.append("\nUse this number in WhatsApp. The OTP will appear here automatically.")
+        text += (
+            f"⏰ Expires : {local_time(o.expires_at, '%I:%M %p')}\n"
+            "━━━━━━━━━━━━━━━\n"
+            "📲 Enter this number in WhatsApp.\n"
+            "The OTP appears here <b>automatically</b> — you can leave this screen, "
+            "it keeps running in the background."
+        )
     elif o.refunded_at:
-        lines.append(f"\n↩️ {money(o.price)} refunded to your wallet.")
-    return "\n".join(lines)
+        text += f"━━━━━━━━━━━━━━━\n↩️ {money(o.price)} refunded to your wallet."
+    return text
 
 
 def otp_arrived(o: Order) -> str:
     return (
-        f"🔐 <b>OTP received!</b>\n\n"
-        f"Number: <code>{h(phone(o.phone))}</code>\n"
-        f"OTP: <code>{h(o.otp)}</code>\n\n"
-        "Order completed. Thank you for shopping with us!"
+        "🎉 <b>OTP RECEIVED!</b>\n"
+        "━━━━━━━━━━━━━━━\n"
+        f"📞 Number : <code>{h(phone(o.phone))}</code>\n\n"
+        f"🔐 <b>Code :  <code>{h(o.otp)}</code></b>\n"
+        "━━━━━━━━━━━━━━━\n"
+        "Tap the code to copy. Thank you for your order! 💚"
     )
 
 
