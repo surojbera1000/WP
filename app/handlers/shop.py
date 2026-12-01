@@ -1,6 +1,4 @@
 import asyncio
-import random
-import time
 
 from aiogram import F, Router
 from aiogram.exceptions import TelegramBadRequest, TelegramRetryAfter
@@ -22,7 +20,10 @@ SERVICE = "whatsapp"
 # Search animation tuning.
 _MIN_FRAMES = 3       # show at least this many frames even if the API is instant
 _MAX_FRAMES = 45      # stop editing after this many frames (~55s) and just wait
-_FRAME_SECONDS = 1.2
+_FRAME_SECONDS = 1.1
+
+# Users who tapped "Cancel Search" while a purchase was in flight.
+_cancel_search: set[int] = set()
 
 
 def _finished_kb(order):
@@ -36,10 +37,6 @@ def _finished_kb(order):
 def _back_to(country_count: int) -> str:
     # With a single country there is no list to go back to, so go home instead (avoids a loop).
     return "wa" if country_count > 1 else "main"
-
-
-def _masked_number() -> str:
-    return f"{random.choice('6789')}{random.randint(1000, 9999)}{random.randint(10, 99)}*****"
 
 
 @router.callback_query(kb.Nav.filter(F.to == "wa"))
@@ -87,28 +84,38 @@ async def on_buy(cb: CallbackQuery, callback_data: kb.BuyCb, user: User, supplie
         return
 
     await cb.answer("🔎 Searching…")
-    order = await _animate_and_buy(cb, user.id, country, fresh.balance, supplier)
+    order = await _animate_and_buy(cb, user.id, country, supplier)
     if order is None:
-        return  # failure screen already shown
+        return  # failure / cancelled screen already shown
     msg = cb.message
     await orders.set_message(order.id, msg.chat.id, msg.message_id)
     await show(cb, texts.order(order), kb.order_active(order))
 
 
-async def _animate_and_buy(cb, user_id, country, balance, supplier):
-    """Show the animated 'searching number' screen while the real order runs. Returns the order,
-    or None if it failed (a failure screen is shown)."""
+@router.callback_query(kb.SearchCancel.filter())
+async def on_cancel_search(cb: CallbackQuery, user: User):
+    _cancel_search.add(user.id)
+    await cb.answer("Cancelling the search…")
+
+
+async def _animate_and_buy(cb, user_id, country, supplier):
+    """Live 'searching' screen while the real order runs. Returns the order, or None if it
+    failed or the user cancelled the search (the right screen is shown in both cases)."""
+    _cancel_search.discard(user_id)
     task = asyncio.create_task(orders.purchase(user_id, country.id, supplier))
-    start = time.monotonic()
-    await _safe_edit(cb, texts.searching(country, balance, 0, _masked_number()))
+    await _safe_edit(cb, texts.searching(country, 0), kb.searching())
     frames = 0
     while not (task.done() and frames >= _MIN_FRAMES) and frames < _MAX_FRAMES:
+        if user_id in _cancel_search and task.done():
+            break
         await asyncio.sleep(_FRAME_SECONDS)
         frames += 1
-        await _safe_edit(cb, texts.searching(country, balance, int(time.monotonic() - start), _masked_number()))
+        await _safe_edit(cb, texts.searching(country, frames), kb.searching())
+
     try:
-        return await task
+        order = await task
     except PurchaseError as exc:
+        _cancel_search.discard(user_id)
         await show(
             cb,
             f"⚠️ <b>Could not get a number</b>\n\n{texts.h(exc.user_message)}",
@@ -122,10 +129,23 @@ async def _animate_and_buy(cb, user_id, country, balance, supplier):
         )
         return None
 
+    if user_id in _cancel_search:
+        _cancel_search.discard(user_id)
+        res = await orders.cancel(order.id, user_id, supplier)
+        if res.outcome == CancelOutcome.REFUNDED:
+            await show(
+                cb,
+                f"✅ <b>Search cancelled</b>\n\n{texts.money(order.price)} refunded to your wallet.",
+                kb.order_done(country.id),
+            )
+            return None
+        # OTP already arrived before we could cancel, or cancel failed: keep the order.
+    return order
 
-async def _safe_edit(cb, text):
+
+async def _safe_edit(cb, text, markup=None):
     try:
-        await show(cb, text, None)
+        await show(cb, text, markup)
     except (TelegramBadRequest, TelegramRetryAfter):
         pass
 
@@ -150,18 +170,6 @@ async def on_refresh(cb: CallbackQuery, callback_data: kb.OrderCb, user: User, s
 @router.callback_query(kb.OrderCb.filter(F.action == "cancel"))
 async def on_cancel(cb: CallbackQuery, callback_data: kb.OrderCb, user: User, supplier: Supplier):
     res = await orders.cancel(callback_data.id, user.id, supplier)
-    if res.outcome == CancelOutcome.TOO_EARLY:
-        m, s = divmod(res.seconds_left, 60)
-        await cb.answer(
-            f"🔒 Free cancel unlocks after the {m}:{s:02d} lock.\n"
-            "If no OTP arrives, you are refunded automatically.",
-            show_alert=True,
-        )
-        # Refresh the card so the countdown on the button updates.
-        order = await orders.get(callback_data.id)
-        if order and order.status == OrderStatus.WAITING_OTP:
-            await show(cb, texts.order(order), kb.order_active(order))
-        return
     if res.outcome == CancelOutcome.FAILED:
         await cb.answer("Could not cancel right now. Please try again in a moment.", show_alert=True)
         return

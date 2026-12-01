@@ -56,28 +56,22 @@ def no_countries() -> str:
     return "💬 <b>WhatsApp Numbers</b>\n\nNo countries are available right now. Please check back later."
 
 
-def _mmss(seconds: int) -> str:
-    m, s = divmod(max(0, int(seconds)), 60)
-    return f"{m:02d}:{s:02d}"
-
-
 def country_info(c: Country, balance: Decimal) -> str:
     cfg = get_settings()
     enough = balance >= c.price
     return (
         f"{flag(c.code)} <b>WhatsApp · {h(c.name)}</b> {h(c.dial_code)}\n"
         "━━━━━━━━━━━━━━━\n"
-        f"💰 Price      : <b>{money(c.price)}</b> / number\n"
-        f"👛 Balance    : {money(balance)}"
+        f"💰 Price     : <b>{money(c.price)}</b> / number\n"
+        f"👛 Balance   : {money(balance)}"
         + ("" if enough else "  ⚠️ <i>low</i>")
         + "\n"
-        f"⏱ OTP window : {cfg.otp_window_minutes} min\n"
-        f"🔑 Free cancel: after {cfg.cancel_lock_minutes} min (if no OTP)\n"
+        f"⏱ OTP window: {cfg.otp_window_minutes} min\n"
         "━━━━━━━━━━━━━━━\n"
         "<blockquote>💸 <b>100% Refund if:</b>\n"
-        f"• no OTP within {cfg.otp_window_minutes} min\n"
-        "• you cancel after the lock (no OTP yet)\n"
-        "• stock / supplier fails\n\n"
+        "• you cancel before the OTP arrives\n"
+        f"• no OTP within {cfg.otp_window_minutes} minutes\n"
+        "• the number fails at purchase\n\n"
         "❌ No refund once the OTP is delivered.</blockquote>\n"
         + (
             "\n✅ Tap <b>Buy Number</b> to continue."
@@ -87,17 +81,17 @@ def country_info(c: Country, balance: Decimal) -> str:
     )
 
 
-def searching(c: Country, balance: Decimal, elapsed: int, masked: str) -> str:
-    """Animated 'searching for a number' screen shown during purchase."""
+def searching(c: Country, frame: int) -> str:
+    """Original live 'searching' screen. Refreshed every frame while a number is fetched."""
+    bar = "🟩" * (1 + frame % 5) + "⬜" * (4 - frame % 5)
+    dots = "." * (1 + frame % 3)
     return (
-        "⚡️ <b>Searching Number</b> <i>(BurstOTP Node)</i>\n"
+        f"🔎 <b>Getting your {h(c.name)} WhatsApp number{dots}</b>\n"
         "━━━━━━━━━━━━━━━\n"
-        f"📦 Service : {h(c.supplier_service)}\n"
-        f"📞 Testing : <code>{h(masked)}</code>\n"
-        f"💰 Wallet  : {money(balance)} ({money(c.price)}/OTP)\n"
-        f"⏳ Search Time : <b>{_mmss(elapsed)}</b>\n"
-        "━━━━━━━━━━━━━━━\n"
-        "<i>Finding a clean number for you…</i>"
+        f"⚡ Connecting to the fastest server\n"
+        f"📲 Reserving a fresh number\n\n"
+        f"{bar}\n\n"
+        "<i>Almost there — you can cancel below.</i>"
     )
 
 

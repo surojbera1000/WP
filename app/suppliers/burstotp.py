@@ -13,6 +13,7 @@ Differences from the SMS-Activate protocol:
 import asyncio
 import logging
 import re
+import time
 
 import aiohttp
 
@@ -90,9 +91,11 @@ class BurstOtpSupplier:
     def __init__(self, api_url: str, api_key: str, server_id: int | None = None, timeout: float = 25):
         self._url = (api_url or "http://burstotpapi.qd.je:8080").rstrip("/")
         self._key = api_key
-        self._server_id = server_id
+        self._server_id = server_id  # if set, always use this cluster (overrides best-server pick)
         self._timeout = aiohttp.ClientTimeout(total=timeout)
         self._session: aiohttp.ClientSession | None = None
+        self._best_id: int | None = None
+        self._best_at: float = 0.0  # monotonic time the best server was last chosen
 
     @property
     def available(self) -> bool:
@@ -135,10 +138,28 @@ class BurstOtpSupplier:
                     await asyncio.sleep(1.2 * (attempt + 1))
         raise SupplierError(f"request failed: {last_exc}")
 
+    async def _best_server(self) -> int | None:
+        """Pick the cluster with the most numbers online (cached ~30s). None = random pool."""
+        if self._server_id is not None:
+            return self._server_id
+        if time.monotonic() - self._best_at < 30:
+            return self._best_id
+        try:
+            data = await self._request("GET", "/api/v1/servers")
+            clusters = [c for c in (data.get("clusters") or []) if c.get("numbers_online", 0) > 0]
+            if clusters:
+                best = max(clusters, key=lambda c: c.get("numbers_online", 0))
+                self._best_id = best.get("server_id")
+        except SupplierError:
+            self._best_id = None  # fall back to the random pool
+        self._best_at = time.monotonic()
+        return self._best_id
+
     async def get_number(self, service: str, country: str) -> SupplierNumber:
         body: dict = {"service": service}
-        if self._server_id is not None:
-            body["server_id"] = self._server_id
+        best = await self._best_server()
+        if best is not None:
+            body["server_id"] = best
         # retries=0: ordering must happen at most once. A retry could create a second number
         # (the first request may have succeeded server-side before a timeout/5xx reached us).
         data = await self._request("POST", "/api/v1/order", retries=0, json=body)

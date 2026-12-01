@@ -213,7 +213,6 @@ async def check(order: Order, supplier: Supplier) -> CheckResult:
 
 class CancelOutcome(StrEnum):
     REFUNDED = "refunded"
-    TOO_EARLY = "too_early"
     OTP_RECEIVED = "otp_received"
     NOT_ACTIVE = "not_active"
     FAILED = "failed"
@@ -223,19 +222,15 @@ class CancelOutcome(StrEnum):
 class CancelResult:
     outcome: CancelOutcome
     order: Order | None = None
-    seconds_left: int = 0
 
 
 async def cancel(order_id: int, user_id: int, supplier: Supplier) -> CancelResult:
+    """Cancel an active order and refund. Cancel is always available before an OTP arrives."""
     order = await get(order_id)
     if order is None or order.user_id != user_id:
         return CancelResult(CancelOutcome.NOT_ACTIVE)
     if order.status != OrderStatus.WAITING_OTP:
         return CancelResult(CancelOutcome.NOT_ACTIVE, order)
-    now = utcnow()
-    if order.cancel_available_at and now < order.cancel_available_at:
-        left = int((order.cancel_available_at - now).total_seconds()) + 1
-        return CancelResult(CancelOutcome.TOO_EARLY, order, left)
 
     # Last check: an OTP may have just arrived.
     res = await check(order, supplier)

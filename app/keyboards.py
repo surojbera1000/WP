@@ -2,9 +2,9 @@ from aiogram.filters.callback_data import CallbackData
 from aiogram.types import CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from app.db.models import Country, Order, utcnow
+from app.db.models import Country, Order
 from app.services import store_settings
-from app.utils import flag, money
+from app.utils import flag, money, plain_number
 
 # Telegram inline button colours.
 GREEN, BLUE, RED = "success", "primary", "danger"
@@ -25,6 +25,10 @@ class BuyCb(CallbackData, prefix="buy"):
 class OrderCb(CallbackData, prefix="ord"):
     action: str  # refresh | cancel
     id: int
+
+
+class SearchCancel(CallbackData, prefix="srch"):
+    pass
 
 
 class DepositReview(CallbackData, prefix="dep"):
@@ -94,34 +98,34 @@ def country_info(country_id: int, back_to: str = "wa") -> InlineKeyboardMarkup:
     )
 
 
+def searching() -> InlineKeyboardMarkup:
+    """Shown during the live search — a single button to cancel it."""
+    return InlineKeyboardMarkup(inline_keyboard=[[btn("❌ Cancel Search", SearchCancel(), style=RED)]])
+
+
 def order_active(order: Order) -> InlineKeyboardMarkup:
-    # Show the remaining free-cancel lock time right on the button.
-    left = 0
-    if order.cancel_available_at:
-        left = int((order.cancel_available_at - utcnow()).total_seconds())
-    if left > 0:
-        m, s = divmod(left, 60)
-        cancel_btn = btn(f"🔒 Cancel in {m}:{s:02d}", OrderCb(action="cancel", id=order.id), style=RED)
-    else:
-        cancel_btn = btn("❌ Cancel & Refund", OrderCb(action="cancel", id=order.id), style=RED)
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            [btn("🔄 Refresh Inbox", OrderCb(action="refresh", id=order.id), style=GREEN)],
-            [cancel_btn],
+            [btn("📋 Copy Number", copy=plain_number(order.phone), style=GREEN)],
+            [
+                btn("🔄 Refresh Inbox", OrderCb(action="refresh", id=order.id), style=BLUE),
+                btn("❌ Cancel", OrderCb(action="cancel", id=order.id), style=RED),
+            ],
             [home("🏠 Menu (Runs in Background)")],
         ]
     )
 
 
 def order_completed(order: Order) -> InlineKeyboardMarkup:
-    """Shown once the OTP arrives: a dedicated colourful button that copies the code."""
+    """Shown once the OTP arrives: dedicated colourful buttons to copy the code and the number."""
     rows: list[list[InlineKeyboardButton]] = []
     if order.otp:
-        # Tapping this copies the code straight to the clipboard.
         rows.append([btn(f"📋 Copy Code · {order.otp}", copy=order.otp, style=GREEN)])
+    if order.phone:
+        rows.append([btn("📋 Copy Number", copy=plain_number(order.phone), style=BLUE)])
     rows.append(
         [
-            btn("🔁 Buy Another", CountryCb(id=order.country_id), style=BLUE),
+            btn("🔁 Buy Another", CountryCb(id=order.country_id), style=GREEN),
             home(),
         ]
     )

@@ -37,6 +37,13 @@ def phone(number: str | None) -> str:
     return number if number.startswith("+") else f"+{number}"
 
 
+def plain_number(number: str | None) -> str:
+    """National number only (no + and no country code), e.g. 919135990866 -> 9135990866.
+    This is what the user types into WhatsApp after the +91 is already selected."""
+    p = (number or "").lstrip("+")
+    return p[-10:] if len(p) > 10 else p
+
+
 def local_time(dt: datetime | None, fmt: str = "%d %b %Y, %I:%M %p") -> str:
     if dt is None:
         return "-"
