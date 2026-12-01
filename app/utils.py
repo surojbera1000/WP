@@ -44,6 +44,14 @@ def plain_number(number: str | None) -> str:
     return p[-10:] if len(p) > 10 else p
 
 
+def mask_number(number: str | None) -> str:
+    """Masked national number for labels, e.g. 9135990866 -> 91359*****."""
+    p = plain_number(number)
+    if len(p) < 6:
+        return p or "number"
+    return p[:5] + "*" * (len(p) - 5)
+
+
 def local_time(dt: datetime | None, fmt: str = "%d %b %Y, %I:%M %p") -> str:
     if dt is None:
         return "-"

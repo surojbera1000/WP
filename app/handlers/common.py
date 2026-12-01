@@ -53,7 +53,7 @@ async def notify_admins(bot: Bot, text: str, markup: InlineKeyboardMarkup | None
 async def push_order_update(bot: Bot, order: Order) -> None:
     """Called by background jobs when an order finishes: update the order card and notify the user."""
     completed = order.status == OrderStatus.COMPLETED
-    finished_kb = kb.order_completed(order) if completed else kb.order_done(order.country_id)
+    finished_kb = kb.order_completed(order) if completed else kb.order_done(order.country_id, order.phone)
     if order.chat_id and order.message_id:
         try:
             await bot.edit_message_text(

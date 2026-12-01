@@ -4,7 +4,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app.db.models import Country, Order
 from app.services import store_settings
-from app.utils import flag, money, plain_number
+from app.utils import flag, mask_number, money, plain_number
 
 # Telegram inline button colours.
 GREEN, BLUE, RED = "success", "primary", "danger"
@@ -103,14 +103,20 @@ def searching() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[btn("❌ Cancel Search", SearchCancel(), style=RED)]])
 
 
+def _rebuy_btn(country_id: int, phone: str | None, style: str) -> InlineKeyboardButton:
+    label = f"🔁 Rebuy {mask_number(phone)}" if phone else "🔁 Rebuy Number"
+    return btn(label, CountryCb(id=country_id), style=style)
+
+
 def order_active(order: Order) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [btn("📋 Copy Number", copy=plain_number(order.phone), style=GREEN)],
             [
                 btn("🔄 Refresh Inbox", OrderCb(action="refresh", id=order.id), style=BLUE),
-                btn("❌ Cancel", OrderCb(action="cancel", id=order.id), style=RED),
+                btn("⏭ Next Number", OrderCb(action="next", id=order.id), style=BLUE),
             ],
+            [btn("❌ Cancel & Refund", OrderCb(action="cancel", id=order.id), style=RED)],
             [home("🏠 Menu (Runs in Background)")],
         ]
     )
@@ -123,19 +129,15 @@ def order_completed(order: Order) -> InlineKeyboardMarkup:
         rows.append([btn(f"📋 Copy Code · {order.otp}", copy=order.otp, style=GREEN)])
     if order.phone:
         rows.append([btn("📋 Copy Number", copy=plain_number(order.phone), style=BLUE)])
-    rows.append(
-        [
-            btn("🔁 Buy Another", CountryCb(id=order.country_id), style=GREEN),
-            home(),
-        ]
-    )
+    rows.append([_rebuy_btn(order.country_id, order.phone, GREEN)])
+    rows.append([home()])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def order_done(country_id: int | None = None) -> InlineKeyboardMarkup:
+def order_done(country_id: int | None = None, phone: str | None = None) -> InlineKeyboardMarkup:
     rows = []
     if country_id:
-        rows.append([btn("🔁 Buy Another", CountryCb(id=country_id), style=GREEN)])
+        rows.append([_rebuy_btn(country_id, phone, GREEN)])
     rows.append([home()])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 

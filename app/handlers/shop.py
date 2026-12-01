@@ -31,7 +31,7 @@ def _finished_kb(order):
         return kb.order_active(order)
     if order.status == OrderStatus.COMPLETED:
         return kb.order_completed(order)
-    return kb.order_done(order.country_id)
+    return kb.order_done(order.country_id, order.phone)
 
 
 def _back_to(country_count: int) -> str:
@@ -68,10 +68,31 @@ async def on_country(cb: CallbackQuery, callback_data: kb.CountryCb, user: User)
 @router.callback_query(kb.BuyCb.filter())
 async def on_buy(cb: CallbackQuery, callback_data: kb.BuyCb, user: User, supplier: Supplier):
     country = await orders.get_country(callback_data.id)
+    await _buy_flow(cb, user.id, country, supplier)
+
+
+@router.callback_query(kb.OrderCb.filter(F.action == "next"))
+async def on_next(cb: CallbackQuery, callback_data: kb.OrderCb, user: User, supplier: Supplier):
+    """Skip the current number: cancel + refund it, then buy a fresh one for the same country."""
+    current = await orders.get(callback_data.id)
+    if current is None or current.user_id != user.id:
+        await cb.answer("Order not found.", show_alert=True)
+        return
+    if current.status == OrderStatus.WAITING_OTP:
+        res = await orders.cancel(current.id, user.id, supplier)
+        if res.outcome == CancelOutcome.OTP_RECEIVED:
+            await show(cb, texts.order(res.order), _finished_kb(res.order))
+            await cb.answer("OTP already arrived on this number.", show_alert=True)
+            return
+    country = await orders.get_country(current.country_id)
+    await _buy_flow(cb, user.id, country, supplier)
+
+
+async def _buy_flow(cb: CallbackQuery, user_id: int, country, supplier: Supplier):
     if country is None or not country.enabled:
         await cb.answer("This country is not available right now.", show_alert=True)
         return
-    fresh = await users.get(user.id)
+    fresh = await users.get(user_id)
     if fresh.balance < country.price:
         await cb.answer(
             f"❌ Not enough balance.\n\nPrice: {texts.money(country.price)}\n"
@@ -84,7 +105,7 @@ async def on_buy(cb: CallbackQuery, callback_data: kb.BuyCb, user: User, supplie
         return
 
     await cb.answer("🔎 Searching…")
-    order = await _animate_and_buy(cb, user.id, country, supplier)
+    order = await _animate_and_buy(cb, user_id, country, supplier)
     if order is None:
         return  # failure / cancelled screen already shown
     msg = cb.message
