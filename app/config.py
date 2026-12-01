@@ -37,6 +37,14 @@ class Settings(BaseSettings):
             return [int(x) for x in v.replace(" ", "").split(",") if x]
         return v
 
+    @field_validator("supplier_server_id", mode="before")
+    @classmethod
+    def _blank_to_none(cls, v):
+        # An empty value in .env (SUPPLIER_SERVER_ID=) means "use the random pool".
+        if v is None or (isinstance(v, str) and v.strip() == ""):
+            return None
+        return v
+
 
 @lru_cache
 def get_settings() -> Settings:
